@@ -349,7 +349,7 @@ static int qcom_pmic_typec_port_get_vbus(struct tcpc_dev *tcpc)
 #define PM8150B_USBIN_CMD_ICL_OVERRIDE		0x1341
 #define PM8150B_USBIN_ICL_OVERRIDE_BIT		BIT(1)
 #define PM8150B_USBIN_ADAPTER_ALLOW_CFG		0x1360
-#define PM8150B_USBIN_ADAPTER_ALLOW_5V_9V_12V	0x07
+#define PM8150B_USBIN_ADAPTER_ALLOW_5V_TO_12V	0x0c
 #define PM8150B_USBIN_OPTIONS_1_CFG		0x1362
 #define PM8150B_HVDCP_AUTH_ALG_EN_BIT		BIT(6)
 #define PM8150B_HVDCP_AUTONOMOUS_EN_BIT		BIT(5)
@@ -368,7 +368,7 @@ static int qcom_pmic_typec_port_get_vbus(struct tcpc_dev *tcpc)
 static void qcom_pmic_typec_enable_hvdcp(struct regmap *regmap)
 {
 	regmap_write(regmap, PM8150B_USBIN_ADAPTER_ALLOW_CFG,
-		     PM8150B_USBIN_ADAPTER_ALLOW_5V_9V_12V);
+		     PM8150B_USBIN_ADAPTER_ALLOW_5V_TO_12V);
 	regmap_update_bits(regmap, PM8150B_USBIN_OPTIONS_1_CFG,
 			   PM8150B_HVDCP_ALL_BITS, PM8150B_HVDCP_ALL_BITS);
 }
