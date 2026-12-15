@@ -26,3 +26,14 @@
 ## 5. 保留定制内核安全升级 Ubuntu 26.04 LTS 工具
 - **`tools/stability/j716f-upgrade-to-26.04.sh`**：写入 APT `Pin-Priority: -1` 禁止安装官方内核/引导包，升级前自动备份 UCM2 音频、udev 规则与 `/boot` 内核 SHA256，升级后自动校验恢复。
 - **`tools/stability/j716f-restore-26.04.sh`**：升级后一键恢复 `iio-sensor-proxy` `AF_QIPCRTR`、`/dev/uinput` `input` 组权限、第三方源与 `gir1.2-webkit-6.0` / `mesa-va-drivers`。
+
+## 6. GJS OSK 屏幕键盘加固、锁屏键盘修复与单页符号层
+- **`tools/gnome-extensions/gjsosk-j716f/`**（`extension.js`、`stylesheet.css`）：
+  - **锁屏/唤醒稳定性加固**：修复 `Main.keyboard.maybeHandleEvent` 对空 `actor` 抛出异常打断 `unlockDialog` 的问题，增加 `_disabled`/`_destroyed` 生命周期守卫与定时器清理，消除挂起唤醒后的对象已销毁报错；
+  - **锁屏密码键盘必弹**：锁屏 `disable()` 时开启 `screen-keyboard-enabled=true`（避免存在磁吸/虚拟键盘时锁屏不弹键盘），解锁 `enable()` 时延迟 400ms 再关闭以避开内置键盘收起动画竞态；
+  - **单页 32 符号切换层与键帽区分**：将第 5 行 `Alt` 替换为 `符`/`Ab` 符号切换键（单页全覆盖 32 个常用中英文符号，兼容 Fcitx5/WowType 中英文标点），并将 `Ctrl` 从图标改为清晰文字 `Ctrl` 以与 `Shift`（`⇧`）明确区分。
+
+## 7. GNOME 50 Wayland 中文输入（Chrome / 终端 / Qt6）与 ChatGPT 拖动修复
+- **`configs/ubuntu/j716f-desktop/90-j716f-fcitx5.conf`** & **`configs/ubuntu/dconf/35-j716f-fcitx5-im`**：显式设置 `gtk-im-module='fcitx'` 与 `QT_IM_MODULES=fcitx`（覆盖 Ubuntu 26.04 默认的 `wayland;ibus`），修复 GTK4 终端（Ptyxis）及 Qt6 应用回退至未运行 IBus 导致无法输入中文的问题。
+- **`configs/ubuntu/desktop/google-chrome-wayland-fcitx5.desktop`**：使用 `--gtk-version=4 --ozone-platform=wayland` 启动 Google Chrome，使其在 GNOME 50 Wayland 下通过 `libim-fcitx5.so` 正常使用 Fcitx5/WowType 输入中文。
+- **`configs/ubuntu/desktop/chatgpt-wayland.desktop`**：使用 `--ozone-platform=wayland --enable-wayland-ime` 启动 ChatGPT，修复更新后回退 XWayland 导致窗口标题栏无法拖动的问题。

@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=ChatGPT
+Comment=ChatGPT by OpenAI
+GenericName=AI assistant
+Exec=chatgpt --ozone-platform=wayland --enable-wayland-ime %U
+Icon=chatgpt
+Type=Application
+StartupNotify=true
+Categories=Utility;Development;
+MimeType=x-scheme-handler/codex;
+StartupWMClass=ChatGPT
