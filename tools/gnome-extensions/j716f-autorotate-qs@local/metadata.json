@@ -1,0 +1,6 @@
+{
+  "uuid": "j716f-autorotate-qs@local",
+  "name": "J716F Auto Rotate Quick Setting",
+  "description": "Adds an Auto-Rotate toggle in GNOME 46 Quick Settings next to Wi-Fi and Bluetooth",
+  "shell-version": ["46", "47", "48", "49", "50"]
+}
