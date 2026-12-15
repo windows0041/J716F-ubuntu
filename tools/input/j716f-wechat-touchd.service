@@ -1,0 +1,14 @@
+[Unit]
+Description=J716F WeChat Single-Finger Touch Scroll Daemon (XI2 Grab + XTEST)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+Environment=DISPLAY=:0
+ExecStart=%h/.local/libexec/j716f-wechat-touchd
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

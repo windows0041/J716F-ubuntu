@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 
 const TOP_BAR_HEIGHT = 48;
@@ -16,6 +17,15 @@ export default class J716FTouchDragExtension extends Extension {
         this._winX = 0;
         this._winY = 0;
         this._wasMaximized = false;
+        this._inNativeGrab = false;
+
+        this._grabBeginId = global.display.connect('grab-op-begin', () => {
+            this._inNativeGrab = true;
+            this._reset();
+        });
+        this._grabEndId = global.display.connect('grab-op-end', () => {
+            this._inNativeGrab = false;
+        });
 
         this._handlerId = global.stage.connect('captured-event', (_actor, event) => {
             return this._onEvent(event);
@@ -27,6 +37,15 @@ export default class J716FTouchDragExtension extends Extension {
             global.stage.disconnect(this._handlerId);
             this._handlerId = 0;
         }
+        if (this._grabBeginId) {
+            global.display.disconnect(this._grabBeginId);
+            this._grabBeginId = 0;
+        }
+        if (this._grabEndId) {
+            global.display.disconnect(this._grabEndId);
+            this._grabEndId = 0;
+        }
+        this._inNativeGrab = false;
         this._reset();
     }
 
@@ -35,6 +54,14 @@ export default class J716FTouchDragExtension extends Extension {
         this._win = null;
         this._dragging = false;
         this._wasMaximized = false;
+    }
+
+    _isNativeGrabActive() {
+        if (this._inNativeGrab)
+            return true;
+        if (typeof global.display.get_grab_op === 'function')
+            return global.display.get_grab_op() !== Meta.GrabOp.NONE;
+        return false;
     }
 
     _findTopWindowAt(x, y) {
@@ -59,6 +86,9 @@ export default class J716FTouchDragExtension extends Extension {
     }
 
     _onEvent(event) {
+        if (Main.overview.visible)
+            return Clutter.EVENT_PROPAGATE;
+
         const type = event.type();
         if (type !== Clutter.EventType.TOUCH_BEGIN &&
             type !== Clutter.EventType.TOUCH_UPDATE &&
@@ -75,7 +105,7 @@ export default class J716FTouchDragExtension extends Extension {
                 this._reset();
                 return Clutter.EVENT_PROPAGATE;
             }
-            if (global.display.get_grab_op() !== Meta.GrabOp.NONE)
+            if (this._isNativeGrabActive())
                 return Clutter.EVENT_PROPAGATE;
 
             const [x, y] = event.get_coords();
@@ -100,7 +130,9 @@ export default class J716FTouchDragExtension extends Extension {
             this._startY = y;
             this._winX = rect.x;
             this._winY = rect.y;
-            this._wasMaximized = (win.get_maximized() !== 0);
+            this._wasMaximized = (typeof win.is_maximized === 'function')
+                ? win.is_maximized()
+                : (typeof win.get_maximized === 'function' ? win.get_maximized() !== 0 : false);
             return Clutter.EVENT_PROPAGATE;
         }
 
@@ -115,7 +147,7 @@ export default class J716FTouchDragExtension extends Extension {
 
         // TOUCH_UPDATE
         // If Mutter already started a native drag/resize grab, yield completely
-        if (global.display.get_grab_op() !== Meta.GrabOp.NONE) {
+        if (this._isNativeGrabActive()) {
             this._reset();
             return Clutter.EVENT_PROPAGATE;
         }
@@ -132,7 +164,13 @@ export default class J716FTouchDragExtension extends Extension {
             if (this._wasMaximized) {
                 if (dy < 20)
                     return Clutter.EVENT_PROPAGATE;
-                this._win.unmaximize(Meta.MaximizeFlags.BOTH);
+                if (typeof this._win.unmaximize === 'function') {
+                    try {
+                        this._win.unmaximize();
+                    } catch (_e) {
+                        this._win.unmaximize(Meta.MaximizeFlags.BOTH);
+                    }
+                }
                 const r = this._win.get_frame_rect();
                 this._winX = Math.round(x - r.width / 2);
                 this._winY = Math.max(0, Math.round(y - 20));

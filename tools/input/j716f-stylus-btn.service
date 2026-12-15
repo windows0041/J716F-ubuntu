@@ -1,0 +1,13 @@
+[Unit]
+Description=J716F Stylus Side Buttons to Real Mouse Right/Middle Click
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/libexec/j716f-stylus-btn
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

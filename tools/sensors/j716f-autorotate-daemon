@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""
+J716F Automatic Screen Rotation Daemon (resilient edition)
+- Automatically re-claims accelerometer when iio-sensor-proxy restarts (g-name-owner).
+- Re-claims and syncs orientation after system suspend/resume (PrepareForSleep).
+"""
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gio, GLib
+
+# J716F native panel is 2560x1600 landscape; sensor reports left-up when upright landscape
+ORIENT_TO_TRANSFORM = {
+    "left-up": 0,    # normal landscape
+    "normal": 3,     # portrait (270 deg)
+    "right-up": 2,   # inverted landscape (180 deg)
+    "bottom-up": 1,  # portrait (90 deg)
+}
+
+settings = Gio.Settings.new("org.gnome.settings-daemon.peripherals.touchscreen")
+session_bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+system_bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+sensor_proxy = Gio.DBusProxy.new_sync(
+    system_bus,
+    Gio.DBusProxyFlags.NONE,
+    None,
+    "net.hadess.SensorProxy",
+    "/net/hadess/SensorProxy",
+    "net.hadess.SensorProxy",
+    None,
+)
+display_proxy = Gio.DBusProxy.new_sync(
+    session_bus,
+    Gio.DBusProxyFlags.NONE,
+    None,
+    "org.gnome.Mutter.DisplayConfig",
+    "/org/gnome/Mutter/DisplayConfig",
+    "org.gnome.Mutter.DisplayConfig",
+    None,
+)
+
+claimed_owner = None
+
+
+def apply_orientation(orient: str):
+    if settings.get_boolean("orientation-lock"):
+        return
+    target = ORIENT_TO_TRANSFORM.get(orient)
+    if target is None:
+        return
+    try:
+        state = display_proxy.call_sync("GetCurrentState", None, Gio.DBusCallFlags.NONE, 2000, None)
+        serial, monitors, logical_monitors, props = state.unpack()
+        if not monitors or not logical_monitors:
+            return
+        cur_mode = None
+        connector = None
+        for mon_id, modes, mon_props in monitors:
+            if mon_props.get("is-builtin", False) or mon_id[0].startswith("DSI"):
+                connector = mon_id[0]
+                for mode_id, w, h, rate, pref_scale, supp_scales, mprops in modes:
+                    if mprops.get("is-current", False):
+                        cur_mode = mode_id
+                        break
+                break
+        if not connector or not cur_mode:
+            return
+        for x, y, scale, transform, primary, lm_mons, lm_props in logical_monitors:
+            if any(m[0] == connector for m in lm_mons):
+                if transform == target:
+                    return
+                new_lm = [(x, y, scale, target, primary, [(connector, cur_mode, {})])]
+                args = GLib.Variant("(uua(iiduba(ssa{sv}))a{sv})", (serial, 1, new_lm, {}))
+                display_proxy.call_sync("ApplyMonitorsConfig", args, Gio.DBusCallFlags.NONE, 2000, None)
+                print(f"Rotated {connector}: {orient} -> transform={target}", flush=True)
+                return
+    except Exception as e:
+        print(f"ApplyMonitorsConfig error: {e}", flush=True)
+
+
+def claim_and_sync(reason="init", force=False):
+    global claimed_owner
+    owner = sensor_proxy.get_name_owner()
+    if not owner:
+        claimed_owner = None
+        print(f"[{reason}] iio-sensor-proxy offline, waiting...", flush=True)
+        return False
+    if not force and claimed_owner == owner:
+        return False
+    try:
+        sensor_proxy.call_sync("ClaimAccelerometer", None, Gio.DBusCallFlags.NONE, 5000, None)
+        claimed_owner = owner
+        print(f"[{reason}] Claimed accelerometer on owner={owner}", flush=True)
+        v = sensor_proxy.get_cached_property("AccelerometerOrientation")
+        if v:
+            apply_orientation(v.unpack())
+    except Exception as e:
+        claimed_owner = None
+        print(f"[{reason}] ClaimAccelerometer error: {e}", flush=True)
+    return False
+
+
+def on_sensor_props(proxy, changed, invalidated):
+    data = changed.unpack()
+    if "AccelerometerOrientation" in data:
+        apply_orientation(data["AccelerometerOrientation"])
+
+
+def on_name_owner_changed(proxy, pspec):
+    owner = proxy.get_name_owner()
+    if owner:
+        # Small delay lets iio-sensor-proxy finish probing SSC sensors
+        GLib.timeout_add(500, claim_and_sync, "name-owner-changed", True)
+    else:
+        global claimed_owner
+        claimed_owner = None
+        print("iio-sensor-proxy vanished", flush=True)
+
+
+def on_lock_changed(s, key):
+    if not s.get_boolean("orientation-lock"):
+        v = sensor_proxy.get_cached_property("AccelerometerOrientation")
+        if v:
+            apply_orientation(v.unpack())
+
+
+def on_prepare_for_sleep(conn, sender, path, iface, sig, params):
+    sleeping = params.unpack()[0]
+    if not sleeping:
+        # System resumed from suspend: re-claim after SSC/sensor settles
+        GLib.timeout_add(1500, claim_and_sync, "resume", True)
+
+
+def periodic_healthcheck():
+    owner = sensor_proxy.get_name_owner()
+    if owner and claimed_owner != owner:
+        claim_and_sync("healthcheck", force=True)
+    return True
+
+
+sensor_proxy.connect("g-properties-changed", on_sensor_props)
+sensor_proxy.connect("notify::g-name-owner", on_name_owner_changed)
+settings.connect("changed::orientation-lock", on_lock_changed)
+
+system_bus.signal_subscribe(
+    "org.freedesktop.login1",
+    "org.freedesktop.login1.Manager",
+    "PrepareForSleep",
+    "/org/freedesktop/login1",
+    None,
+    Gio.DBusSignalFlags.NONE,
+    on_prepare_for_sleep,
+)
+
+claim_and_sync("startup", force=True)
+GLib.timeout_add_seconds(30, periodic_healthcheck)
+
+print("j716f-autorotate-daemon (resilient) running", flush=True)
+GLib.MainLoop().run()
