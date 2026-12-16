@@ -162,10 +162,10 @@ export default class GjsOskExtension extends Extension {
                     global.stage.key_focus = this.Keyboard.prevKeyFocus
                 }
                 const parent = this.Keyboard.get_parent();
-                if (parent) {
+                if (parent && parent.get_last_child() !== this.Keyboard) {
                     parent.set_child_at_index(this.Keyboard, parent.get_n_children() - 1);
                 }
-                if (this.Keyboard.box && this.Keyboard.box.get_parent() === this.Keyboard) {
+                if (this.Keyboard.box && this.Keyboard.box.get_parent() === this.Keyboard && this.Keyboard.get_last_child() !== this.Keyboard.box) {
                     this.Keyboard.set_child_at_index(this.Keyboard.box, this.Keyboard.get_n_children() - 1);
                 }
                 if (!this.Keyboard.openedFromButton && this.lastInputMethod) {
@@ -1352,7 +1352,7 @@ class Keyboard extends Dialog {
                         if (Clutter.get_current_event().type() == Clutter.EventType.TOUCH_END)
                             GLib.timeout_add(GLib.PRIORITY_DEFAULT, 120, () => { syncImeLabel(); return GLib.SOURCE_REMOVE; });
                     });
-                    const imePollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 1, () => {
+                    const imePollId = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
                         if (btnDestroyed || this._destroyed) return GLib.SOURCE_REMOVE;
                         if (this.opened) syncImeLabel();
                         return GLib.SOURCE_CONTINUE;
@@ -1641,9 +1641,7 @@ class Keyboard extends Dialog {
                 }
             })
             let pressEv = (evType) => {
-                this.box.set_child_at_index(item, this.box.get_children().length - 1);
                 item.space_motion_handler = null
-                item.set_scale(1.2, 1.2)
                 item.add_style_pseudo_class("pressed")
                 let player = global.display.get_sound_player();
                 if (this.settings.get_boolean("play-sound")) {
@@ -1714,13 +1712,6 @@ class Keyboard extends Dialog {
             }
             let releaseEv = () => {
                 item.remove_style_pseudo_class("pressed")
-                item.ease({
-                    scale_x: 1,
-                    scale_y: 1,
-                    duration: 100,
-                    mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-                    onComplete: () => { item.set_scale(1, 1); }
-                })
                 if (item.button_pressed !== null) {
                     clearTimeout(item.button_pressed)
                     item.button_pressed = null
@@ -1793,30 +1784,30 @@ class Keyboard extends Dialog {
     }
     sendKey(keys) {
         try {
-            if (this.keyInProgress) {
-                return;
+            if (this.keyTimeout !== null) {
+                clearTimeout(this.keyTimeout);
+                this.keyTimeout = null;
+                if (typeof this.keyTimeoutFunc === 'function') {
+                    const fn = this.keyTimeoutFunc;
+                    this.keyTimeoutFunc = null;
+                    fn();
+                }
             }
             this.keyInProgress = true;
             let event_time = Clutter.get_current_event_time() * 1000;
-            for (var i = 0; i < keys.length; i++) {
-                this.inputDevice.notify_key(event_time, keys[i], Clutter.KeyState.PRESSED);
-            }
-            if (this.keyTimeout !== null) {
-                clearTimeout(this.keyTimeout);
-                if (typeof this.keyTimeoutFunc === 'function') {
-                    this.keyTimeoutFunc();
-                }
-                this.keyTimeout = null;
-                this.keyTimeoutFunc = null;
+            const currKeys = keys.slice();
+            for (var i = 0; i < currKeys.length; i++) {
+                this.inputDevice.notify_key(event_time, currKeys[i], Clutter.KeyState.PRESSED);
             }
             this.keyTimeoutFunc = () => {
-                const currKeys = keys
+                this.keyTimeout = null;
+                this.keyTimeoutFunc = null;
                 for (var j = currKeys.length - 1; j >= 0; j--) {
                     this.inputDevice.notify_key(event_time, currKeys[j], Clutter.KeyState.RELEASED);
                 }
                 this.keyInProgress = false;
-            }
-            this.keyTimeout = setTimeout(this.keyTimeoutFunc, 5);
+            };
+            this.keyTimeout = setTimeout(this.keyTimeoutFunc, 2);
         } catch (err) {
             this.keyInProgress = false;
             throw new Error("GJS-OSK: An unknown error occured. Please report this bug to the Issues page (https://github.com/Vishram1123/gjs-osk/issues):\n\n" + err + "\n\nKeys Pressed: " + keys);
